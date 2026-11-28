@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<h1>{{ title }}</h1><section><form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}<button type="submit">저장</button> <a href="{% url 'product_list' %}">목록으로</a></form></section>{% endblock %}
