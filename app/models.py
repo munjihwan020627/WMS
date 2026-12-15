@@ -15,6 +15,8 @@ class Product(models.Model):
     is_active = models.BooleanField(default=True)
 
     class Meta:
+        permissions = [("manage_all_stock", "전체 창고 운영"), ("adjust_stock", "실사 조정"),
+                       ("export_history", "입출고 CSV 반출")]
         constraints = [
             models.CheckConstraint(condition=models.Q(quantity__gte=0), name="product_quantity_nonnegative"),
             models.CheckConstraint(condition=models.Q(price__gte=0), name="product_price_nonnegative"),
@@ -54,3 +56,14 @@ class Order(models.Model):
 
     def __str__(self):
         return f"Order #{self.id} by {self.customer}"
+
+class SecurityEvent(models.Model):
+    """Keep actor IDs as snapshots, without credentials or request bodies."""
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    actor_id = models.PositiveBigIntegerField(null=True)
+    event = models.CharField(max_length=40, db_index=True)
+    target_id = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        default_permissions = ("view",)

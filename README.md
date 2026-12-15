@@ -1,4 +1,29 @@
-# StockFlow · 소규모 재고 운영 WMS
+# StockFlow · 제조사 창고 보안 실습
+
+가상 전자부품 제조사의 단일 창고를 가정합니다. **현장 직원의 정상 출고는 유지하면서 재고 조정과 CSV 반출을 분리**하고, 보안담당자가 변경·거부 내역을 확인할 수 있게 했습니다.
+
+[구축 및 장애 대응](docs/security.md) · [고객 제안 발표 원고](docs/proposal.md) · [보안 테스트](app/test_security.py) · [동시 출고 테스트](app/test_concurrency.py)
+
+> 기존 계정 정책 변경 · is_staff만으로 전체 재고를 관리할 수 없습니다. CSV 다운로드도 별도 승인 대상입니다. 기존 DB를 백업한 뒤 migrate, setup_roles를 실행하고 필요한 그룹을 부여하세요. 슈퍼유저는 모든 권한을 가집니다.
+
+## 빠른 시작 · Docker Desktop (PowerShell)
+
+저장소에서 아래 명령을 실행합니다. 기존 .env가 있으면 덮어쓰지 않습니다. DJANGO_SECRET_KEY와 POSTGRES_PASSWORD를 확인하세요.
+
+```powershell
+git switch feature/wms-security-lab
+python deploy/init_env.py
+docker compose up --build -d --wait
+docker compose exec web python manage.py setup_roles
+docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py seed_demo --username demo --password "Replace-With-Local-Test-Password"
+```
+
+[시연 화면](http://127.0.0.1:8080/) · [계정 관리](http://127.0.0.1:8080/admin/) · [보안 이벤트](http://127.0.0.1:8080/security/)
+
+데모 전용 암호를 사용하세요. Docker 실습은 별도 PostgreSQL 볼륨에서 시작하며 기존 SQLite 데이터를 자동 이관하지 않습니다. 종료는 `docker compose down`으로 합니다.
+
+## 로컬 Django 실행과 기존 기능
 
 Django로 만든 상품 관리 실습을 **입고 → 출고 → 재고 확인 → 이력 추적**이 가능한 포트폴리오 프로젝트로 개선했습니다. 소규모 IT 주변기기 판매자의 단일 창고 운영을 가정합니다.
 
@@ -22,11 +47,11 @@ Django로 만든 상품 관리 실습을 **입고 → 출고 → 재고 확인 �
 ```powershell
 git clone https://github.com/munjihwan020627/WMS.git
 cd WMS
-# 개선 PR이 병합되기 전에는 해당 브랜치를 체크아웃합니다.
-git checkout portfolio/inventory-operations
+git checkout feature/wms-security-lab
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py setup_roles
 .\.venv\Scripts\python.exe manage.py seed_demo --username demo --password "Choose-Your-Demo-Password"
 .\.venv\Scripts\python.exe manage.py runserver
 ```
@@ -41,7 +66,7 @@ ZIP 개선본을 받은 경우 압축을 풀고 WMS 폴더에서 시작합니다
 .\.venv\Scripts\python.exe manage.py createsuperuser
 ```
 
-일반 사용자는 본인 상품만 조회·등록·수정·입출고할 수 있습니다. 관리자는 전체 상품에 접근하고 실사 조정을 수행합니다. 실사 조정 수량은 실측 총수량이 아닌 **증감량**입니다. 전산 10개·실측 8개라면 -2를 입력합니다.
+일반 사용자는 본인 상품만 조회·등록·수정·입출고할 수 있습니다. 전체 상품 운영과 실사 조정은 각각 별도 권한이 필요합니다. 실사 조정 수량은 실측 총수량이 아닌 **증감량**입니다. 전산 10개·실측 8개라면 -2를 입력합니다.
 
 ## 3분 시연
 
@@ -49,8 +74,8 @@ ZIP 개선본을 받은 경우 압축을 풀고 WMS 폴더에서 시작합니다
 2. 랜 케이블 검색 → 입고 10개·사유 '거래처 납품'·전표 'IN-001' 저장.
 3. 동일 상품 출고 3개 → 변경 후 수량과 담당자·사유 확인.
 4. 잔여 재고보다 큰 출고 요청 → 오류 표시, 수량과 이력 유지 확인.
-5. 이력에서 출고 필터 → CSV 다운로드.
-6. 관리자 계정으로 실사 조정 → 음수 증감량 처리와 이력 확인.
+5. 반출 권한 부여 후 이력에서 출고 필터 → CSV 다운로드.
+6. 창고책임자 계정으로 실사 조정 → 음수 증감량 처리와 이력 확인.
 
 ## 설계
 
@@ -87,9 +112,6 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
 
-11개 업무 테스트: 입출고 잔액, 초과 출고 차단, 요청 재전송, UUID 오용, 원장 저장 실패 롤백, 사용자 격리, 관리자 조정, 보관 종료, 페이지 렌더링/로그인, DB 음수 제약, CSV 수식 입력 방어.
-
-검증 상태: Python 구문 컴파일을 통과했습니다. 작성 환경에서 Django/Pillow 다운로드가 차단되어 로컬 Django 실행과 브라우저 시연은 검증하지 못했습니다. 마이그레이션과 11개 업무 테스트의 실행 결과는 GitHub Actions에서 확인할 수 있습니다.
 
 SQLite는 로컬 시연용입니다. select_for_update의 행 잠금은 SQLite에서 적용되지 않으며 동시 쓰기 시 잠금 오류가 발생할 수 있습니다. 조건부 UPDATE와 트랜잭션으로 잘못된 재고 확정을 방지하지만 동시 요청의 원활한 재시도까지 보장하지 않습니다. 다중 작업자 운영 단계에서는 PostgreSQL 전환과 동시성 통합 테스트가 필요합니다.
 

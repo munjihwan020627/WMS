@@ -26,7 +26,7 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-demo-only-change-before-
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
-if not DEBUG and SECRET_KEY == "local-demo-only-change-before-deployment":
+if not DEBUG and (len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5):
     raise ImproperlyConfigured("배포 시 DJANGO_SECRET_KEY를 설정해 주세요.")
 
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -51,6 +51,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "app.audit.security_middleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -136,3 +137,33 @@ LOGOUT_REDIRECT_URL = '/accounts/login/'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+SESSION_COOKIE_AGE = 1800
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG and os.getenv("LOCAL_HTTP_LAB") != "1"
+SECURE_SSL_REDIRECT = SESSION_COOKIE_SECURE
+LOGGING = {
+    "version": 1, "disable_existing_loggers": False,
+    "handlers": {"audit": {"class": "logging.StreamHandler"}},
+    "loggers": {"stockflow.audit": {"handlers": ["audit"], "level": "INFO", "propagate": False}},
+}
+if os.getenv("AUDIT_FILE"):
+    LOGGING["handlers"]["audit_file"] = {
+        "class": "logging.handlers.WatchedFileHandler", "filename": os.environ["AUDIT_FILE"],
+        "encoding": "utf-8",
+    }
+    LOGGING["loggers"]["stockflow.audit"]["handlers"].append("audit_file")
+
+if os.getenv("LOCAL_HTTP_LAB") == "1":
+    CSRF_TRUSTED_ORIGINS = ["http://localhost:8080", "http://127.0.0.1:8080"]
+
+if os.getenv("POSTGRES_HOST"):
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "HOST": os.environ["POSTGRES_HOST"], "NAME": "stockflow",
+        "USER": "stockflow", "PASSWORD": os.environ["POSTGRES_PASSWORD"],
+    }
+
+if os.getenv("SERVE_STATIC") == "1":
+    STATIC_ROOT = BASE_DIR / "staticfiles"
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")

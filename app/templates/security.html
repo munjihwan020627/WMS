@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>보안 이벤트</h1>
+<p>최근 5분 · 전체 계정 합계 · 새로고침 시 갱신</p>
+<div class="cards">
+  <div class="card">로그인 실패<b>{{ failures }}</b></div>
+  <div class="card">접근 거부<b>{{ denied }}</b></div>
+  <div class="card">CSV 생성<b>{{ exports }}</b></div>
+</div>
+{% if failures >= 5 %}
+<div class="alert" role="alert">로그인 실패가 5건 이상입니다. 시간대별 인증 기록과 서비스 장애 여부를 확인하세요.</div>
+{% endif %}
+<div class="toolbar"><a href="?">전체 이력</a><a href="?alerts=1">실패·거부·상품 미확인</a></div>
+<div class="table-wrap"><table>
+<thead><tr><th>시각 (KST)</th><th>이벤트</th><th>사용자 ID</th><th>대상 ID</th></tr></thead>
+<tbody>{% for row in page_obj %}
+<tr><td>{{ row.created_at|date:"Y-m-d H:i:s" }}</td><td>{{ row.event }}</td>
+<td>{{ row.actor_id|default_if_none:"—" }}</td><td>{{ row.target_id|default_if_none:"—" }}</td></tr>
+{% empty %}<tr><td colspan="4">해당 이벤트가 없습니다.</td></tr>{% endfor %}</tbody>
+</table></div>
+<p>{% if page_obj.has_previous %}<a href="{% querystring page=page_obj.previous_page_number %}">이전</a>{% endif %}
+{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}
+{% if page_obj.has_next %}<a href="{% querystring page=page_obj.next_page_number %}">다음</a>{% endif %}</p>
+<small>대상 ID는 stock_ 이벤트의 경우 입출고 원장 번호, 상품 변경의 경우 상품 번호입니다.</small>
+{% endblock %}

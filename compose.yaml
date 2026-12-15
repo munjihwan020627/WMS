@@ -1,0 +1,56 @@
+services:
+  edge:
+    image: owasp/modsecurity-crs:nginx
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      BACKEND: http://web:8000
+      PORT: "8080"
+      MODSEC_RULE_ENGINE: "On"
+      MODSEC_AUDIT_ENGINE: "Off"
+    depends_on:
+      web:
+        condition: service_healthy
+    networks: [entry, proxy]
+  web:
+    build: .
+    environment:
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?generate a random key}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      LOCAL_HTTP_LAB: "1"
+      SERVE_STATIC: "1"
+      POSTGRES_HOST: db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      AUDIT_FILE: /var/log/stockflow/events.jsonl
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn --workers=2 --bind=0.0.0.0:8000 start_django.wsgi:application"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/accounts/login/')"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes: ["audit:/var/log/stockflow", "media:/srv/wms/media"]
+    networks: [proxy, data]
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: stockflow
+      POSTGRES_USER: stockflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stockflow -d stockflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes: ["pg:/var/lib/postgresql/data"]
+    networks: [data]
+networks:
+  entry: {}
+  proxy: {internal: true}
+  data: {internal: true}
+volumes:
+  pg: {}
+  audit: {}
+  media: {}

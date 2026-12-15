@@ -3,6 +3,7 @@ from django.shortcuts import redirect
 from . import views
 
 urlpatterns = [
+    path("security/", views.security, name="security"),
     path("", views.dashboard, name="dashboard"),
     path("main", lambda request: redirect("dashboard")),
     path("blog", lambda request: redirect("dashboard")),

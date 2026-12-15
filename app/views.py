@@ -1,5 +1,12 @@
 import csv
 import uuid
+from datetime import timedelta
+
+from django.contrib.auth.decorators import permission_required
+from django.db import transaction
+from django.utils import timezone
+from .audit import record
+from .models import SecurityEvent
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -36,6 +43,7 @@ def product_list(request):
 
 
 @login_required
+@transaction.atomic
 def product_form(request, pk=None):
     product = get_object_or_404(visible_products(request.user), pk=pk, is_active=True) if pk else None
     form = ProductForm(request.POST if request.method == "POST" else None, request.FILES or None, instance=product)
@@ -47,6 +55,7 @@ def product_form(request, pk=None):
             obj.save(update_fields=list(form.fields))
         else:
             obj.save()
+        record("product_updated" if product else "product_created", request.user, obj.pk)
         messages.success(request, "상품 정보를 저장했습니다. 재고는 입출고에서 변경해 주세요.")
         return redirect("product_list")
     return render(request, "form.html", {"form": form, "title": "상품 수정" if pk else "상품 등록"})
@@ -55,6 +64,8 @@ def product_form(request, pk=None):
 @login_required
 def movement_form(request, pk):
     product = get_object_or_404(visible_products(request.user), pk=pk, is_active=True)
+    if request.method == "POST" and request.POST.get("kind") == "ADJUST" and not request.user.has_perm("app.adjust_stock"):
+        return HttpResponse("실사 조정 권한이 필요합니다.", status=403)
     form = MovementForm(request.POST if request.method == "POST" else None, user=request.user, initial={"request_id": uuid.uuid4()})
     if request.method == "POST" and form.is_valid():
         try:
@@ -69,12 +80,14 @@ def movement_form(request, pk):
 
 @login_required
 @require_POST
+@transaction.atomic
 def delete_product(request, pk):
     product = get_object_or_404(visible_products(request.user), pk=pk, is_active=True)
     archived = visible_products(request.user).filter(pk=pk, is_active=True, quantity=0).update(is_active=False)
     if not archived:
         messages.error(request, "재고가 남은 상품은 보관 종료할 수 없습니다.")
     else:
+        record("product_archived", request.user, pk)
         messages.success(request, "상품 보관을 종료했습니다. 변경 이력은 보존됩니다.")
     return redirect("product_list")
 
@@ -86,6 +99,8 @@ def history(request):
     if kind in StockMovement.Kind.values:
         movements = movements.filter(kind=kind)
     if request.GET.get("export") == "csv":
+        if not request.user.has_perm("app.export_history"):
+            return HttpResponse("반출 권한이 필요합니다.", status=403)
         response = HttpResponse(content_type="text/csv; charset=utf-8-sig")
         response["Content-Disposition"] = 'attachment; filename="stock-history.csv"'
         response.write("\ufeff")
@@ -97,5 +112,21 @@ def history(request):
         for m in movements.iterator():
             writer.writerow([m.created_at.isoformat(), safe(m.product.name), m.get_kind_display(), m.delta,
                              m.balance_after, safe(m.actor.username), safe(m.reason), safe(m.reference)])
+        record("csv_generated", request.user)
         return response
     return render(request, "history.html", {"page_obj": Paginator(movements, 30).get_page(request.GET.get("page")), "kind": kind})
+
+
+@login_required
+@permission_required("app.view_securityevent", raise_exception=True)
+def security(request):
+    recent = SecurityEvent.objects.filter(created_at__gte=timezone.now() - timedelta(minutes=5))
+    failures = recent.filter(event="login_failed").count()
+    denied = recent.filter(event="access_denied").count()
+    events = SecurityEvent.objects.all()
+    if request.GET.get("alerts") == "1":
+        events = events.filter(event__in=["login_failed", "access_denied", "product_unavailable"])
+    return render(request, "security.html", {
+        "failures": failures, "denied": denied, "exports": recent.filter(event="csv_generated").count(),
+        "page_obj": Paginator(events, 25).get_page(request.GET.get("page")),
+    })

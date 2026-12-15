@@ -2,11 +2,12 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
 from .models import Product, StockMovement
+from .audit import record
 
 
 def visible_products(user):
     qs = Product.objects.all()
-    return qs if user.is_staff else qs.filter(owner=user)
+    return qs if user.has_perm("app.manage_all_stock") else qs.filter(owner=user)
 
 
 @transaction.atomic
@@ -14,8 +15,8 @@ def move_stock(*, user, product_id, kind, quantity, reason, reference, request_i
     """조건부 UPDATE와 원장 INSERT를 같은 트랜잭션으로 처리한다."""
     if kind not in StockMovement.Kind.values or quantity == 0 or (kind != StockMovement.Kind.ADJUST and quantity < 0) or not reason.strip():
         raise ValidationError("유형, 양수 수량, 변경 사유를 확인해 주세요.")
-    if kind == StockMovement.Kind.ADJUST and not user.is_staff:
-        raise ValidationError("실사 조정은 관리자만 처리할 수 있습니다.")
+    if kind == StockMovement.Kind.ADJUST and not user.has_perm("app.adjust_stock"):
+        raise ValidationError("실사 조정 권한이 필요합니다.")
     product = visible_products(user).select_for_update().get(pk=product_id, is_active=True)
     existing = StockMovement.objects.filter(request_id=request_id).first()
     if existing:
@@ -30,5 +31,7 @@ def move_stock(*, user, product_id, kind, quantity, reason, reference, request_i
     if not changed:
         raise ValidationError("현재 재고보다 많은 수량을 출고할 수 없습니다.")
     product.refresh_from_db()
-    return StockMovement.objects.create(product=product, actor=user, kind=kind, delta=delta,
+    movement = StockMovement.objects.create(product=product, actor=user, kind=kind, delta=delta,
         balance_after=product.quantity, reason=reason.strip(), reference=reference.strip(), request_id=request_id)
+    record("stock_" + kind.lower(), user, movement.pk)
+    return movement

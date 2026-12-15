@@ -16,3 +16,15 @@ jobs:
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py migrate --noinput
       - run: python manage.py test
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 deploy/init_env.py
+      - run: docker compose up --build --wait --wait-timeout 180
+      - run: docker compose exec -T -e AUDIT_FILE= web python manage.py test --noinput
+      - run: docker compose exec -T web python manage.py setup_roles
+      - run: curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8080/accounts/login/ | grep csrfmiddlewaretoken
+      - if: always()
+        run: docker compose down -v

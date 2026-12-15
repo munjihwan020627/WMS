@@ -18,7 +18,7 @@ class ProductForm(forms.ModelForm):
 
 class MovementForm(forms.Form):
     kind = forms.ChoiceField(label="처리 유형", choices=StockMovement.Kind.choices)
-    quantity = forms.IntegerField(label="수량", help_text="입출고는 양수, 관리자 실사 조정은 증감량(예: -2 또는 3)을 입력합니다.")
+    quantity = forms.IntegerField(label="수량", help_text="입출고는 양수, 권한자 실사 조정은 증감량(예: -2 또는 3)을 입력합니다.")
     reason = forms.CharField(label="처리 사유", max_length=200)
     reference = forms.CharField(label="전표·참조 번호", max_length=80, required=False)
     request_id = forms.UUIDField(widget=forms.HiddenInput)
@@ -32,5 +32,5 @@ class MovementForm(forms.Form):
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        if not user.is_staff:
+        if not user.has_perm("app.adjust_stock"):
             self.fields["kind"].choices = [c for c in StockMovement.Kind.choices if c[0] != "ADJUST"]

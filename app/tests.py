@@ -1,11 +1,12 @@
 import uuid
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
-from .models import Product, StockMovement
+from .models import Product, StockMovement, SecurityEvent
 from .services import move_stock
 
 
@@ -41,6 +42,8 @@ class InventoryTests(TestCase):
         first = self.move(request_id=token)
         second = self.move(request_id=token)
         self.assertEqual(first.pk, second.pk)
+        self.assertEqual(self.product.movements.count(), 1)
+        self.assertEqual(SecurityEvent.objects.filter(event="stock_in").count(), 1)
         self.product.refresh_from_db()
         self.assertEqual(self.product.quantity, 10)
 
@@ -65,12 +68,16 @@ class InventoryTests(TestCase):
         with self.assertRaises(Product.DoesNotExist):
             self.move(user=self.other)
 
-    def test_adjustment_requires_staff_and_supports_negative_delta(self):
+    def test_adjustment_requires_permission_and_supports_negative_delta(self):
         self.move()
         with self.assertRaises(ValidationError):
             self.move("ADJUST", -2)
         self.user.is_staff = True
         self.user.save()
+        with self.assertRaises(ValidationError):
+            self.move("ADJUST", -2)
+        self.user.user_permissions.add(Permission.objects.get(codename="adjust_stock"))
+        self.user = get_user_model().objects.get(pk=self.user.pk)
         self.move("ADJUST", -2)
         self.product.refresh_from_db()
         self.assertEqual(self.product.quantity, 8)
@@ -99,6 +106,7 @@ class InventoryTests(TestCase):
             Product.objects.filter(pk=self.product.pk).update(quantity=-1)
 
     def test_csv_neutralizes_formula_input(self):
+        self.user.user_permissions.add(Permission.objects.get(codename="export_history"))
         self.move(reason="=SUM(1,2)")
         response = self.client.get(reverse("history") + "?export=csv")
         self.assertIn("'=SUM(1,2)", response.content.decode("utf-8-sig"))
