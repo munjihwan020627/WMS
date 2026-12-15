@@ -25,7 +25,9 @@ docker compose exec web python manage.py seed_demo --username demo --password "R
 
 ## 로컬 Django 실행과 기존 기능
 
-Django로 만든 상품 관리 실습을 **입고 → 출고 → 재고 확인 → 이력 추적**이 가능한 포트폴리오 프로젝트로 개선했습니다. 소규모 IT 주변기기 판매자의 단일 창고 운영을 가정합니다.
+[GitHub Actions 검증 기록](https://github.com/munjihwan020627/WMS/actions/runs/49482445364) · PostgreSQL 17건 통과, SQLite 16건 통과 및 행 잠금 시험 1건 제외.
+
+Django로 만든 상품 관리 실습을 **입고 → 출고 → 재고 확인 → 이력 추적**이 가능한 포트폴리오 프로젝트로 개선했습니다. 기존 IT 주변기기 샘플 데이터는 그대로 사용할 수 있습니다.
 
 실제 고객 도입 사례나 상용 WMS가 아닌 학습·시연용 프로젝트입니다. 처리 시간 단축률, 재고 정확도 개선 등 실측하지 않은 성과는 기재하지 않습니다.
 
